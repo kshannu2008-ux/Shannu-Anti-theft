@@ -1,0 +1,411 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>Phone Camera — AntiTheft</title>
+  <meta name="theme-color" content="#0a0d14"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+    :root {
+      --bg:#0a0d14; --surface:rgba(255,255,255,0.06);
+      --border:rgba(255,255,255,0.12); --primary:#5b6cf9;
+      --accent:#8b5cf6; --green:#22c55e; --red:#ef4444;
+      --text:#e8eaf0; --muted:#8892a4;
+    }
+    html,body { width:100%; height:100%; overflow:hidden; font-family:'Inter',sans-serif; background:var(--bg); color:var(--text); }
+
+    /* SPLASH */
+    #splash {
+      position:fixed; inset:0; z-index:20;
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      background:var(--bg); transition:opacity 0.4s ease;
+    }
+    #splash.fade-out { opacity:0; pointer-events:none; }
+    .splash-logo { font-size:72px; animation:pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.12)} }
+    .splash-title { font-size:22px; font-weight:700; margin:16px 0 8px; }
+    .splash-sub { font-size:14px; color:var(--muted); text-align:center; padding:0 32px; line-height:1.5; }
+    .spinner {
+      width:40px; height:40px;
+      border:3px solid rgba(91,108,249,0.2); border-top-color:var(--primary);
+      border-radius:50%; animation:spin 0.8s linear infinite; margin-top:28px;
+    }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* VIDEO */
+    #cam-view { position:fixed; inset:0; z-index:1; }
+    video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
+
+    /* OVERLAY TOP */
+    .overlay-top {
+      position:absolute; top:0; left:0; right:0; z-index:5;
+      padding:env(safe-area-inset-top,40px) 20px 20px;
+      background:linear-gradient(to bottom,rgba(0,0,0,0.7) 0%,transparent 100%);
+      display:flex; align-items:center; justify-content:space-between;
+    }
+    .live-pill {
+      display:flex; align-items:center; gap:7px;
+      background:rgba(0,0,0,0.55); border:1px solid rgba(255,255,255,0.15);
+      border-radius:999px; padding:6px 14px; font-size:13px; font-weight:700; color:#fff;
+    }
+    .live-dot { width:8px; height:8px; border-radius:50%; background:var(--red); animation:blink 1s infinite; }
+    .live-pill.connecting .live-dot { background:#facc15; animation:none; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+    .fps-label { font-size:12px; color:rgba(255,255,255,0.7); background:rgba(0,0,0,0.4); border-radius:999px; padding:4px 12px; }
+
+    /* OVERLAY BOTTOM */
+    .overlay-bottom {
+      position:absolute; bottom:0; left:0; right:0; z-index:5;
+      padding:20px 20px env(safe-area-inset-bottom,36px);
+      background:linear-gradient(to top,rgba(0,0,0,0.75) 0%,transparent 100%);
+      display:flex; align-items:flex-end; justify-content:space-between;
+    }
+    .cam-btn {
+      width:56px; height:56px; border-radius:50%; border:none; cursor:pointer;
+      display:flex; align-items:center; justify-content:center; font-size:22px;
+      transition:transform 0.15s; -webkit-tap-highlight-color:transparent;
+    }
+    .cam-btn:active { transform:scale(0.88); }
+    .btn-flip { background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.25); backdrop-filter:blur(6px); }
+    .btn-settings { background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); backdrop-filter:blur(6px); }
+    .status-bar { flex:1; text-align:center; margin:0 12px; }
+    .status-label { font-size:12px; color:rgba(255,255,255,0.8); font-weight:600; }
+    .frame-count { font-size:11px; color:rgba(255,255,255,0.4); margin-top:2px; }
+
+    /* ERROR */
+    #error-screen {
+      position:fixed; inset:0; z-index:30; background:var(--bg);
+      display:none; flex-direction:column; align-items:center; justify-content:center;
+      padding:32px; text-align:center;
+    }
+    #error-screen.active { display:flex; }
+    .error-icon { font-size:60px; margin-bottom:16px; }
+    .error-title { font-size:20px; font-weight:700; margin-bottom:8px; color:#fca5a5; }
+    .error-msg { font-size:14px; color:var(--muted); margin-bottom:24px; line-height:1.5; }
+    .retry-btn {
+      padding:14px 28px; background:linear-gradient(135deg,var(--primary),var(--accent));
+      border:none; border-radius:12px; color:#fff; font-family:inherit;
+      font-size:15px; font-weight:700; cursor:pointer;
+    }
+
+    /* SETTINGS DRAWER */
+    #settings-drawer { position:fixed; inset:0; z-index:40; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); display:none; align-items:flex-end; }
+    #settings-drawer.open { display:flex; }
+    .drawer-panel { width:100%; background:#13162b; border-radius:24px 24px 0 0; padding:24px 20px 48px; border-top:1px solid rgba(255,255,255,0.1); }
+    .drawer-handle { width:40px; height:4px; border-radius:2px; background:rgba(255,255,255,0.2); margin:0 auto 20px; }
+    .drawer-title { font-size:16px; font-weight:700; margin-bottom:18px; }
+    .setting-row { margin-bottom:14px; }
+    .setting-label { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:5px; }
+    .setting-input, .setting-select {
+      width:100%; padding:11px 14px;
+      background:rgba(255,255,255,0.05); border:1px solid var(--border);
+      border-radius:10px; color:var(--text); font-size:14px; font-family:inherit; outline:none;
+    }
+    .setting-input:focus, .setting-select:focus { border-color:var(--primary); }
+    .drawer-save {
+      width:100%; padding:13px;
+      background:linear-gradient(135deg,var(--primary),var(--accent));
+      border:none; border-radius:12px; color:#fff;
+      font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; margin-top:8px;
+    }
+    .drawer-links { display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:14px; }
+    .drawer-link { font-size:13px; color:var(--muted); cursor:pointer; background:none; border:none; font-family:inherit; }
+    .drawer-link.danger { color:#fca5a5; }
+  </style>
+</head>
+<body>
+
+<div id="splash">
+  <div class="splash-logo">📷</div>
+  <div class="splash-title">Starting Camera&hellip;</div>
+  <div class="splash-sub">Your phone camera will stream to the PC dashboard automatically</div>
+  <div class="spinner" id="splash-spinner"></div>
+</div>
+
+<div id="cam-view">
+  <video id="video" autoplay muted playsinline></video>
+  <div class="overlay-top">
+    <div class="live-pill connecting" id="live-pill">
+      <div class="live-dot"></div>
+      <span id="live-label">Connecting</span>
+    </div>
+    <div class="fps-label" id="fps-label">— fps</div>
+  </div>
+  <div class="overlay-bottom">
+    <button class="cam-btn btn-settings" onclick="openSettings()">&#x2699;&#xFE0F;</button>
+    <div class="status-bar">
+      <div class="status-label" id="status-label">Streaming to PC</div>
+      <div class="frame-count" id="frame-count">0 frames</div>
+    </div>
+    <button class="cam-btn btn-flip" onclick="flipCamera()">&#x1F504;</button>
+  </div>
+</div>
+
+<div id="error-screen">
+  <div class="error-icon">&#x26A0;&#xFE0F;</div>
+  <div class="error-title" id="err-title">Camera Access Denied</div>
+  <div class="error-msg" id="err-msg">Please allow camera access, then tap Retry.</div>
+  <button class="retry-btn" onclick="retryCamera()">&#x1F504; Retry</button>
+</div>
+
+<div id="settings-drawer" onclick="closeSettingsIfOutside(event)">
+  <div class="drawer-panel">
+    <div class="drawer-handle"></div>
+    <div class="drawer-title">&#x2699;&#xFE0F; Connection Settings</div>
+    <div class="setting-row">
+      <div class="setting-label">Firebase Project ID</div>
+      <input class="setting-input" id="s-pid" type="text" placeholder="my-antitheft-d53c2" autocomplete="off"/>
+    </div>
+    <div class="setting-row">
+      <div class="setting-label">Firebase API Key</div>
+      <input class="setting-input" id="s-key" type="password" placeholder="AIza..." autocomplete="off"/>
+    </div>
+    <div class="setting-row">
+      <div class="setting-label">Device ID</div>
+      <input class="setting-input" id="s-dev" type="text" placeholder="my-pc" autocomplete="off"/>
+    </div>
+    <div class="setting-row">
+      <div class="setting-label">Camera</div>
+      <select class="setting-select" id="s-cam">
+        <option value="environment">Back Camera</option>
+        <option value="user">Front Camera (Selfie)</option>
+      </select>
+    </div>
+    <button class="drawer-save" onclick="saveAndRestart()">&#x1F4BE; Save &amp; Restart Camera</button>
+    <div class="drawer-links">
+      <button class="drawer-link" onclick="closeSettings()">Cancel &mdash; keep streaming</button>
+      <button class="drawer-link danger" onclick="stopStream()">&#x23F9; Stop Streaming</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Default credentials baked in from your config.json
+const DEFAULTS = {
+  pid: 'my-antitheft-d53c2',
+  key: 'AIzaSyBhw1vr0XSceNWSm7bCuhl3SkaqmCfs92s',
+  dev: 'my-pc',
+  cam: 'environment'
+};
+
+let PROJECT_ID, API_KEY, DEVICE_ID, FACING_MODE;
+let mediaStream = null, canvas = null, ctx = null;
+let frameCount = 0, streaming = false;
+let fpsFrames = 0, fpsTimer = 0;
+
+// ── Start immediately on page load ──────────────────────────────────────────
+window.addEventListener('load', () => {
+  loadConfig();
+  startCamera();
+});
+
+function loadConfig() {
+  const saved = JSON.parse(localStorage.getItem('antitheft_cam_cfg') || '{}');
+  const url   = new URLSearchParams(location.search);
+  PROJECT_ID  = url.get('pid')  || saved.pid  || DEFAULTS.pid;
+  API_KEY     = url.get('key')  || saved.key  || DEFAULTS.key;
+  DEVICE_ID   = url.get('dev')  || saved.dev  || DEFAULTS.dev;
+  FACING_MODE = url.get('cam')  || saved.cam  || DEFAULTS.cam;
+}
+
+function saveConfig() {
+  localStorage.setItem('antitheft_cam_cfg', JSON.stringify(
+    { pid:PROJECT_ID, key:API_KEY, dev:DEVICE_ID, cam:FACING_MODE }
+  ));
+}
+
+// ── Camera ──────────────────────────────────────────────────────────────────
+async function startCamera() {
+  const splash = document.getElementById('splash');
+  splash.classList.remove('fade-out');
+  splash.style.display = 'flex';
+  document.getElementById('error-screen').classList.remove('active');
+
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode:{ideal:FACING_MODE}, width:{ideal:1280}, height:{ideal:720} },
+      audio: false
+    });
+
+    const video = document.getElementById('video');
+    video.srcObject = mediaStream;
+    video.addEventListener('loadedmetadata', onVideoReady, { once:true });
+
+  } catch(err) {
+    showError(err);
+  }
+}
+
+function onVideoReady() {
+  const video = document.getElementById('video');
+  video.play();
+
+  canvas = document.createElement('canvas');
+  canvas.width  = Math.min(video.videoWidth,  1280);
+  canvas.height = Math.min(video.videoHeight, 720);
+  ctx = canvas.getContext('2d');
+
+  // Fade out splash after 300ms to show video
+  setTimeout(() => {
+    const splash = document.getElementById('splash');
+    splash.classList.add('fade-out');
+    setTimeout(() => { splash.style.display = 'none'; }, 420);
+  }, 300);
+
+  setLive(true);
+  streaming = true;
+  frameCount = 0; fpsFrames = 0; fpsTimer = Date.now();
+  saveConfig();
+  captureLoop();
+}
+
+async function captureLoop() {
+  if (!streaming) return;
+  const video = document.getElementById('video');
+  if (video.readyState >= 2) {
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const b64 = canvas.toDataURL('image/jpeg', 0.65).split(',')[1];
+    const ts  = new Date().toISOString();
+    try {
+      await patchFrame(b64, ts);
+      frameCount++;
+      fpsFrames++;
+      const now = Date.now();
+      if (now - fpsTimer >= 1000) {
+        const fps = Math.round(fpsFrames * 1000 / (now - fpsTimer));
+        fpsFrames = 0; fpsTimer = now;
+        document.getElementById('fps-label').textContent = fps + ' fps';
+      }
+      document.getElementById('frame-count').textContent =
+        frameCount + ' frames sent  (~' + Math.round(b64.length / 1024) + ' KB)';
+    } catch(e) {
+      document.getElementById('status-label').textContent = 'Upload error – retrying';
+    }
+  }
+  if (streaming) setTimeout(captureLoop, 200);
+}
+
+async function flipCamera() {
+  FACING_MODE = FACING_MODE === 'environment' ? 'user' : 'environment';
+  streaming = false;
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  setLive(false);
+  await startCamera();
+}
+
+async function stopStream() {
+  streaming = false;
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  await setCamInactive();
+  setLive(false);
+  closeSettings();
+  const splash = document.getElementById('splash');
+  splash.style.display = 'flex';
+  splash.classList.remove('fade-out');
+  splash.querySelector('.splash-logo').textContent = 'Stop';
+  splash.querySelector('.splash-title').textContent = 'Stream stopped';
+  splash.querySelector('.splash-sub').textContent = 'Close this tab or tap Restart to stream again.';
+  document.getElementById('splash-spinner').style.display = 'none';
+  if (!document.getElementById('restart-btn')) {
+    const btn = document.createElement('button');
+    btn.id = 'restart-btn';
+    btn.textContent = 'Restart Camera';
+    btn.style.cssText = 'margin-top:24px;padding:14px 28px;background:linear-gradient(135deg,#5b6cf9,#8b5cf6);border:none;border-radius:12px;color:#fff;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;';
+    btn.onclick = () => {
+      btn.remove();
+      splash.querySelector('.splash-logo').textContent = 'Camera';
+      splash.querySelector('.splash-title').textContent = 'Starting Camera...';
+      splash.querySelector('.splash-sub').textContent = 'Your phone camera will stream to the PC dashboard automatically';
+      document.getElementById('splash-spinner').style.display = '';
+      startCamera();
+    };
+    splash.appendChild(btn);
+  }
+}
+
+function retryCamera() { startCamera(); }
+
+// ── Firestore ────────────────────────────────────────────────────────────────
+const FS = () => `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+async function patchFrame(b64, ts) {
+  const mask = 'updateMask.fieldPaths=mobile_cam_frame&updateMask.fieldPaths=mobile_cam_time&updateMask.fieldPaths=mobile_cam_active';
+  await fetch(`${FS()}/devices/${DEVICE_ID}?key=${API_KEY}&${mask}`, {
+    method:'PATCH', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ fields: {
+      mobile_cam_frame:  { stringValue: b64  },
+      mobile_cam_time:   { stringValue: ts   },
+      mobile_cam_active: { booleanValue: true }
+    }})
+  });
+}
+
+async function setCamInactive() {
+  const mask = 'updateMask.fieldPaths=mobile_cam_active';
+  await fetch(`${FS()}/devices/${DEVICE_ID}?key=${API_KEY}&${mask}`, {
+    method:'PATCH', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ fields:{ mobile_cam_active:{ booleanValue:false } }})
+  }).catch(() => {});
+}
+
+// ── UI ──────────────────────────────────────────────────────────────────────
+function setLive(live) {
+  const pill = document.getElementById('live-pill');
+  document.getElementById('live-label').textContent = live ? 'LIVE' : 'Stopped';
+  pill.classList.toggle('connecting', !live);
+  document.getElementById('status-label').textContent =
+    live ? 'Streaming to PC dashboard' : 'Not streaming';
+}
+
+function showError(err) {
+  document.getElementById('splash').style.display = 'none';
+  document.getElementById('error-screen').classList.add('active');
+  const titles = {
+    NotAllowedError:       'Camera Permission Denied',
+    PermissionDeniedError: 'Camera Permission Denied',
+    NotFoundError:         'No Camera Found'
+  };
+  const msgs = {
+    NotAllowedError:       'Tap Retry and allow camera access. If no prompt appears, go to browser Settings -> Site permissions -> Camera -> Allow.',
+    PermissionDeniedError: 'Tap Retry and allow camera access. If no prompt appears, go to browser Settings -> Site permissions -> Camera -> Allow.',
+    NotFoundError:         'No camera detected. Try switching to Front Camera in Settings.'
+  };
+  document.getElementById('err-title').textContent = titles[err.name] || 'Camera Error';
+  document.getElementById('err-msg').textContent   = msgs[err.name]   || (err.message || String(err));
+}
+
+function openSettings() {
+  document.getElementById('s-pid').value = PROJECT_ID;
+  document.getElementById('s-key').value = API_KEY;
+  document.getElementById('s-dev').value = DEVICE_ID;
+  document.getElementById('s-cam').value = FACING_MODE;
+  document.getElementById('settings-drawer').classList.add('open');
+}
+
+function closeSettings() {
+  document.getElementById('settings-drawer').classList.remove('open');
+}
+
+function closeSettingsIfOutside(e) {
+  if (e.target === document.getElementById('settings-drawer')) closeSettings();
+}
+
+async function saveAndRestart() {
+  PROJECT_ID  = document.getElementById('s-pid').value.trim() || PROJECT_ID;
+  API_KEY     = document.getElementById('s-key').value.trim() || API_KEY;
+  DEVICE_ID   = document.getElementById('s-dev').value.trim() || DEVICE_ID;
+  FACING_MODE = document.getElementById('s-cam').value;
+  saveConfig();
+  streaming = false;
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  closeSettings();
+  await startCamera();
+}
+</script>
+</body>
+</html>
